@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 setlocal ENABLEEXTENSIONS ENABLEDELAYEDEXPANSION
 chcp 65001 >nul
 
@@ -7,7 +7,7 @@ set SCRIPT_DIR=%~dp0
 for %%A in ("%SCRIPT_DIR%..") do set ROOT=%%~fA
 set FRONT=%ROOT%\front
 set LOCK=%FRONT%\.next\dev\lock
-set PORTS=6866 6868 8888
+set PORTS=9527 6866 6868 8888
 
 echo ===============================================
 echo 关闭端口进程: %PORTS%

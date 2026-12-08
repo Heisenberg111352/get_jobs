@@ -1,6 +1,6 @@
 # 🚀 快速开始
 
-只需 5 分钟，带你完成从环境搭建、数据库配置到首次自动投递的全流程。
+只需 5 分钟，带你完成从环境搭建、启动到首次自动投递的全流程。
 
 ---
 
@@ -12,7 +12,8 @@
 | :--- | :--- | :--- |
 | **操作系统** | Windows 10/11 / macOS / Linux | 需具备桌面浏览器图形环境（用于扫码与自动化交互） |
 | **JDK** | **JDK 21** 及以上 | 推荐 [Eclipse Temurin JDK 21](https://adoptium.net/temurin/releases/?version=21) |
-| **构建工具** | Gradle 9.x（或使用自带 `gradlew`） | 项目根目录已集成 Gradle Wrapper，无需全局安装 |
+| **Node.js** | 18+（可选） | 仅构建管理页面 / 装配 patchright driver 时需要 |
+| **构建工具** | Maven 3.9.x | 项目根目录的 `pom.xml` 即构建入口 |
 | **浏览器环境**| Chrome / Chromium | 程序会自动判断操作系统并自动匹配下载驱动 |
 
 ::: danger ❌ 核心警告：禁止服务器部署 & 关闭代理
@@ -33,37 +34,36 @@ cd get_jobs
 
 ---
 
-## 3. 初始化数据库（新用户必做 ⭐）
+## 3. 数据库：嵌入式 SQLite（零配置 + 持久化 ⭐）
 
-为了避免开发者将个人配置与私密登录态误上传至仓库，Git 仓库中**不包含预置的数据库实体文件**。
+项目使用**文件型 SQLite**，首次启动不需要下载 `getjobs.db`，也不需要任何数据库服务：
 
-首次使用必须按以下步骤初始化 SQLite 数据库：
+- 数据文件：`data/db/getjobs.db`（启动时自动创建目录，`SqliteStorageEnvironmentPostProcessor` 负责）；
+- 表结构：启动时重放 `src/main/resources/db/schema.sql`，全部幂等语句，老库升级不会丢数据；
+- 持久化范围：投递卡片（`boss_data`）、四平台配置、登录 Cookie、黑名单、`boss_option` 字典；
+- 备份 = 复制 `data/db/getjobs.db`；清空 = 停服务后删掉该文件；
+- 密钥可用根目录 `.env`（`BASE_URL / API_KEY / MODEL / HOOK_URL`），只在数据库缺该键时导入。
 
-1. 打开项目的 [GitHub Releases 最新发布页](https://github.com/loks666/get_jobs/releases/latest)。
-2. 下载资源文件中的 `getjobs.db.template`。
-3. 将下载的文件**重命名为 `getjobs.db`**。
-4. 在项目根目录下创建 `db` 文件夹，并将重命名后的 `getjobs.db` 放入其中：
-   ```bash
-   mkdir -p db
-   # 最终确认文件路径为: get_jobs/db/getjobs.db
-   ```
+::: tip 💡 筛选字典可以自己补了
+`boss_option` 现在是持久的，页面里补过一次城市/薪资/经验选项就不会再丢。
+当前只预置了「不限 / 全国 / 上海」，其它城市请在 `boss_option` 表补充对应平台 code，
+否则 `toCodes` 找不到字典时筛选会退化为「不限」。
+:::
 
-::: tip 💡 数据库结构说明
-该空库已预先建好 16 张核心业务数据表，并内置了全国主流城市、岗位类别、行业经验、学历等 670+ 条预设数据。你的 Cookie 与投递记录均会安全地保留在本地该文件中。
-
-**⚠️ 老用户更新注意**：升级拉取新代码时，切勿覆盖现有的 `db/getjobs.db`，否则已保存的配置和登录态将被清空。
+::: warning 想临时跑一次不落盘
+把 `application.yaml` 的 `spring.datasource.url` 换成
+`jdbc:sqlite:file:getjobs-mem?mode=memory&cache=shared`，进程退出即清空。
 :::
 
 ---
 
 ## 4. 准备图片简历（可选）
 
-如果你希望在 Boss直聘打招呼后**自动附带发送个人简历图片**：
+如果你希望在 Boss 直聘打招呼后**自动附带发送个人简历图片**：
 
-1. 将你的 PDF 简历导出为高清单张 JPG 图片。
-2. 将该图片重命名为 `resume.jpg`。
-3. 放置到项目 `src/main/resources/` 目录下（最终路径为 `src/main/resources/resume.jpg`）。
-4. 在系统配置中将 `sendImgResume` 项开启即可。
+1. 将你的简历导出为单张 JPG / PNG 图片（≤ 10MB）。
+2. 在管理页「Boss直聘 → 图片简历」处直接上传（后端保存到 `data/boss/resume/`，不写进 jar）。
+3. 打开「发送图片简历」开关即可。
 
 ---
 
@@ -71,15 +71,16 @@ cd get_jobs
 
 ### 启动后端服务
 
-在项目根目录下通过 Gradle Wrapper 直接启动：
+在项目根目录执行：
 
 ::: code-group
-```bash [Windows PowerShell]
-.\gradlew.bat bootRun
+```bash [Maven 启动]
+mvn spring-boot:run
 ```
 
-```bash [Linux / macOS]
-./gradlew bootRun
+```bash [打包后运行]
+mvn -DskipTests package
+java -jar target/get-jobs.jar
 ```
 
 ```bash [直接运行主类]
@@ -88,12 +89,15 @@ cd get_jobs
 ```
 :::
 
-启动成功后，控制台将输出服务启动完成日志。
+启动成功后访问 <http://localhost:9527/>（管理页）与 <http://localhost:9527/api/health>（健康检查）。
+
+> 自动化验证 / 无桌面环境可加参数跳过浏览器：
+> `--app.ui.open-browser=false --app.playwright.auto-init=false`
 
 ### 访问前端控制面板
 
-- 前端已编译好的静态资源默认会直接随 release 分发，你可以直接访问本地端口（如 `http://localhost:8888` 或 `http://localhost:6680`）。
-- 在网页控制台中进行关键词配置、岗位薪资限定、扫码登录平台，随后点击**“开始投递”**即可！
+- 管理页面已随 jar 打包，直接访问 `http://localhost:9527/` 即可（前端产物也会在 6866 端口提供一份）。
+- 在网页控制台中进行关键词配置、薪资限定、扫码登录平台，随后点击**“开始投递”**即可。
 
 投递日志与运行情况可在页面中实时查看：
 

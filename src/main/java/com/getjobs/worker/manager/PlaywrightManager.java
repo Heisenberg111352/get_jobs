@@ -293,7 +293,7 @@ public class PlaywrightManager {
         log.info("========================================");
 
         try {
-            // 启动Playwright，driver 指向 patchright（见 build.gradle.kts 的 installPatchrightDriver）
+            // 启动Playwright，driver 指向 patchright（见 scripts/install-patchright-driver.mjs）
             playwright = createPlaywright();
             log.info("✓ Playwright引擎已启动 (driver: {})", describeDriver());
 
@@ -399,7 +399,7 @@ public class PlaywrightManager {
     /**
      * 创建 Playwright 实例，并把 driver 指向 patchright。
      * <p>
-     * 不能只靠 gradle bootRun 传 -Dplaywright.cli.dir —— 从 IDEA 直接跑 main() 时不走那套配置，
+     * 不能只靠 mvn spring-boot:run 传 -Dplaywright.cli.dir —— 从 IDEA 直接跑 main() 时不走那套配置，
      * 会静默退回官方 driver-bundle，反检测全部失效。所以这里自己找一遍，
      * 保证不管用什么方式启动，跑的都是 patchright。
      */
@@ -410,7 +410,7 @@ public class PlaywrightManager {
                 System.setProperty("playwright.cli.dir", driverDir.toString());
             } else {
                 log.warn("未找到 patchright driver，将退回官方 driver-bundle（反检测能力大幅下降）。"
-                        + "请先执行: gradlew installPatchrightDriver");
+                        + "请先执行: mvn -Ppatchright-driver generate-resources");
             }
         }
 
@@ -437,11 +437,12 @@ public class PlaywrightManager {
     private Path locatePatchrightDriver() {
         Path projectDir = Paths.get(System.getProperty("user.dir"));
         List<Path> candidates = List.of(
+                projectDir.resolve("target").resolve("patchright-driver"),
                 projectDir.resolve("build").resolve("patchright-driver"),
                 projectDir.resolve("patchright-driver"),
                 // 从子目录启动时往上找一级
                 projectDir.getParent() == null ? projectDir
-                        : projectDir.getParent().resolve("build").resolve("patchright-driver"));
+                        : projectDir.getParent().resolve("target").resolve("patchright-driver"));
         for (Path candidate : candidates) {
             if (Files.isRegularFile(candidate.resolve("package").resolve("cli.js"))) {
                 return candidate.toAbsolutePath();

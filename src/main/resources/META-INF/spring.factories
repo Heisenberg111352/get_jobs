@@ -1,0 +1,3 @@
+# 在 DataSource 创建前补齐文件型 SQLite 的父目录
+org.springframework.boot.env.EnvironmentPostProcessor=\
+com.getjobs.application.config.SqliteStorageEnvironmentPostProcessor

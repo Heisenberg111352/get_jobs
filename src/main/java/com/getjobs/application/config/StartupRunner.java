@@ -23,6 +23,14 @@ public class StartupRunner implements ApplicationRunner {
     @Value("${server.port:9527}")
     private int backendPort;
 
+    /** 是否自动打开系统浏览器；自动化验证 / 无桌面环境时用 --app.ui.open-browser=false 关闭 */
+    @Value("${app.ui.open-browser:true}")
+    private boolean openBrowserEnabled;
+
+    /** 是否在启动时初始化浏览器引擎；关闭后首次投递任务再懒加载，启动更快也不受 Chrome 环境影响 */
+    @Value("${app.playwright.auto-init:true}")
+    private boolean playwrightAutoInit;
+
     private static final int FRONTEND_PORT = 6866;
     private static final String FRONTEND_URL = "http://localhost:" + FRONTEND_PORT;
     private static final String BACKEND_URL = "http://localhost:";
@@ -32,19 +40,27 @@ public class StartupRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) throws Exception {
-        String urlToOpen = determineUrlToOpen();
-        if (urlToOpen != null) {
-            openBrowser(urlToOpen);
+        if (openBrowserEnabled) {
+            String urlToOpen = determineUrlToOpen();
+            if (urlToOpen != null) {
+                openBrowser(urlToOpen);
+            } else {
+                log.info("未找到可用的管理页面，跳过自动打开浏览器");
+            }
         } else {
-            log.info("未找到可用的管理页面，跳过自动打开浏览器");
+            log.info("app.ui.open-browser=false，跳过自动打开浏览器；管理页: http://localhost:{}", backendPort);
         }
 
-        // 在尝试打开管理页面之后，初始化 Playwright（满足“先打开管理页，再实例化”）
+        // 初始化 Playwright 失败不再阻断应用启动：
+        // 浏览器/驱动缺失时管理页、配置接口、统计仍可正常使用，发起投递时再懒加载重试。
+        if (!playwrightAutoInit) {
+            log.info("app.playwright.auto-init=false，跳过启动期浏览器初始化（首次投递任务时加载）");
+            return;
+        }
         try {
             playwrightManager.init();
         } catch (Exception e) {
-            log.error("Playwright 初始化失败: {}", e.getMessage());
-            throw e;
+            log.warn("Playwright 初始化失败，应用继续启动（投递前需修复浏览器环境）: {}", e.getMessage());
         }
     }
 
@@ -111,7 +127,7 @@ public class StartupRunner implements ApplicationRunner {
      */
     private boolean hasStaticResources() {
         try {
-            // 检查dist文件夹是否存在
+            // 检查dist文件夹是否存在（源码目录或 jar 内 classpath:/dist）
             java.io.File distDir = new java.io.File("src/main/resources/dist");
             if (distDir.exists() && distDir.isDirectory()) {
                 // 检查是否有文件（不包括隐藏文件）
@@ -120,6 +136,10 @@ public class StartupRunner implements ApplicationRunner {
                     log.info("发现静态资源文件夹: {}, 文件数: {}", distDir.getAbsolutePath(), files.length);
                     return true;
                 }
+            }
+            if (new org.springframework.core.io.ClassPathResource("dist/index.html").exists()) {
+                log.info("发现 jar 内静态资源: classpath:/dist");
+                return true;
             }
         } catch (Exception e) {
             log.debug("检查静态资源时出错: {}", e.getMessage());

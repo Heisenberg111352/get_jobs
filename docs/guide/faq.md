@@ -6,16 +6,33 @@
 
 ## 一、环境与启动报错
 
-### Q1: 启动时报错 `SQLite` 找不到表格或找不到数据库？
-- **原因**：由于安全合规原因，源码中不带预生成的数据库文件。
+### Q1: 启动时报错 `SQLite` 找不到表格 / 数据库 / 目录？
+
+- **原因**：项目使用嵌入式 SQLite，启动时由 `src/main/resources/db/schema.sql` 自动建表。
+  看到 `no such table` 通常是 `spring.sql.init.mode` 被改成了 `never`；看到
+  `path to '...': '...' does not exist` 说明数据目录没有建出来。
 - **解决方案**：
-  1. 请到 [GitHub Release 页面](https://github.com/loks666/get_jobs/releases/latest) 下载 `getjobs.db.template`。
-  2. 将其重命名为 `getjobs.db`。
-  3. 放置到项目根目录下的 `db/` 文件夹中（即 `get_jobs/db/getjobs.db`）。
+  1. 确认 `application.yaml` 中 `spring.sql.init.mode: always`、`schema-locations: classpath:db/schema.sql`；
+  2. 默认 `spring.datasource.url` 为 `jdbc:sqlite:./data/db/getjobs.db`，`data/db` 由
+     `SqliteStorageEnvironmentPostProcessor` 在容器启动前自动创建，正常情况无需手工建目录；
+  3. 若你把 url 指到了自定义路径（如 `jdbc:sqlite:D:/my/db/getjobs.db`），请自行建好父目录并保证进程有写权限；
+  4. 想确认数据和表都在，用任意 SQLite 客户端打开 `data/db/getjobs.db`，
+     `select count(*) from boss_data;` 能看到投递卡片数量。
 
 ---
 
-### Q2: 浏览器驱动下载失败或网络超时？
+### Q2: 数据存在哪？怎么备份 / 清空？
+
+- 位置：项目根目录 `data/db/getjobs.db`（外加 `data/db/getjobs.db-wal` / `-shm` 可能临时存在）。
+- 备份：**停服务后**直接复制该文件即可，恢复时替换回去。
+- 清空：停服务后删除 `data/db/getjobs.db`，下次启动自动重建表并写入默认配置。
+- 不想落盘：把 `spring.datasource.url` 改成
+  `jdbc:sqlite:file:getjobs-mem?mode=memory&cache=shared`，进程退出即清空。
+- 注意：`data/db/` 已被 `.gitignore` 忽略，投递记录里含公司/岗位/HR 信息，不要提交。
+
+---
+
+### Q3: 浏览器驱动下载失败或网络超时？
 - **原因**：程序在首次启动时会尝试连接国内镜像源下载对应版本的 Chromium/Chromedriver，若开启了全局代理或网络断开可能导致握手失败。
 - **解决方案**：
   - **务必关闭国外代理软件（科学上网）**。
@@ -23,7 +40,7 @@
 
 ---
 
-### Q3: 为什么不能直接部署在云服务器（ECS / CVM）上？
+### Q4: 为什么不能直接部署在云服务器（ECS / CVM）上？
 - **原因**：各大招聘平台的反爬风控机制对公网机房 IP（如阿里云、腾讯云、AWS）设有严格的流量识别网关，来自服务器机房的请求会直接返回空数据、封禁会话或弹出无法通过的人机验证码。
 - **解决方案**：请必须在**本地个人电脑（家用或办公宽带环境）**运行。
 
@@ -31,13 +48,13 @@
 
 ## 二、投递过程异常
 
-### Q4: 提示 Cookie 已失效或反复弹出扫码？
+### Q5: 提示 Cookie 已失效或反复弹出扫码？
 - **原因**：招聘平台对登录态有时效机制，当在手机 App 上主动登出或网页端会话过期时，Cookie 将失效。
 - **解决方案**：在控制面板点击该平台的“重新登录/扫码”，使用手机 App 扫码一次即可重新获取长达数天的免扫码有效期。
 
 ---
 
-### Q5: Boss直聘提示打招呼失败？
+### Q6: Boss直聘提示打招呼失败？
 - **自查清单**：
   1. 检查今日是否已达到平台单日上限（目前平台限制约为 150 次/天）。
   2. 若未开启 AI，检查是否未填写默认打招呼语文本（`sayHi` 不能为空）。
@@ -45,7 +62,7 @@
 
 ---
 
-### Q6: 搜索不到岗位或岗位数量极少？
+### Q7: 搜索不到岗位或岗位数量极少？
 - **自查建议**：
   - 检查搜索关键词是否过于狭窄（建议多尝试行业通用词，如将“Spring Cloud架构师”泛化为“Java”）。
   - 检查薪资区间下限是否设置过高，导致符合条件的职位被过滤。

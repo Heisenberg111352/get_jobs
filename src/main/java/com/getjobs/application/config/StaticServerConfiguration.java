@@ -102,13 +102,24 @@ public class StaticServerConfiguration {
         log.info("  dist路径: {} (绝对路径: {})", DIST_PATH, distPath.toAbsolutePath());
         log.info("  static路径: {} (绝对路径: {})", STATIC_PATH, staticPath.toAbsolutePath());
 
-        boolean hasDist = hasContent(distPath);
-        boolean hasStatic = hasContent(staticPath);
+        boolean hasDist = hasContent(distPath) || classpathExists("dist/index.html");
+        boolean hasStatic = hasContent(staticPath) || classpathExists("static/index.html");
 
         log.info("  dist存在: {}", hasDist);
         log.info("  static存在: {}", hasStatic);
 
         return hasDist || hasStatic;
+    }
+
+    /**
+     * 判断 jar 内是否存在指定静态资源（java -jar 场景下源码目录不存在）
+     */
+    private boolean classpathExists(String location) {
+        try {
+            return new org.springframework.core.io.ClassPathResource(location).exists();
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /**

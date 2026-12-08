@@ -70,12 +70,8 @@ features:
 git clone https://github.com/loks666/get_jobs.git
 cd get_jobs
 
-# 2. 放置空数据库文件（从 Release 下载 getjobs.db.template 重命名为 getjobs.db）
-mkdir -p db
-# 将下载的 getjobs.db 放入 db/ 目录
-
-# 3. 启动项目后端
-./gradlew bootRun
+# 2. 启动项目后端（嵌入式 SQLite，数据落在 data/db/getjobs.db）
+mvn spring-boot:run
 ```
 
 ::: tip 💡 提示

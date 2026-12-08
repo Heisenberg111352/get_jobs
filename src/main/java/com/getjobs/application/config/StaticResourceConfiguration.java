@@ -30,12 +30,12 @@ public class StaticResourceConfiguration implements WebMvcConfigurer {
         // 检查前端服务是否运行
         boolean hasFrontendService = detectFrontendService();
 
-        // 检查静态资源路径
+        // 检查静态资源路径（源码目录 + jar 内 classpath:/dist）
         Path distPath = Paths.get("src/main/resources/dist");
         Path staticPath = Paths.get("src/main/resources/static");
 
-        boolean hasDistResources = Files.exists(distPath);
-        boolean hasStaticResources = Files.exists(staticPath);
+        boolean hasDistResources = Files.exists(distPath) || classpathResourceExists("dist/index.html");
+        boolean hasStaticResources = Files.exists(staticPath) || classpathResourceExists("static/index.html");
 
         if (hasDistResources || hasStaticResources) {
             log.info("配置静态资源服务:");
@@ -100,6 +100,17 @@ public class StaticResourceConfiguration implements WebMvcConfigurer {
                     });
         } else {
             log.warn("未找到静态资源目录 (dist 或 static)");
+        }
+    }
+
+    /**
+     * 判断 jar 内是否存在指定静态资源（java -jar 场景下源码目录不存在）
+     */
+    private boolean classpathResourceExists(String location) {
+        try {
+            return new org.springframework.core.io.ClassPathResource(location).exists();
+        } catch (Exception e) {
+            return false;
         }
     }
 

@@ -11,15 +11,37 @@ spring:
   banner:
     charset: UTF-8
     location: classpath:banner.txt
+
+  # ---------------------------------------------------------------------------
+  # 数据库：文件型 SQLite（嵌入式，无需安装/启动任何数据库服务）
+  #
+  # - 数据落在项目根目录 data/db/getjobs.db，重启/断电都不丢，投递卡片、配置、
+  #   Cookie、字典全部持久化；目录由 SqliteStorageEnvironmentPostProcessor 自动创建。
+  # - 表结构由 db/schema.sql 每次启动重放（全部 IF NOT EXISTS / 条件 INSERT），
+  #   所以首次运行、老库升级都是同一套流程，不需要手工执行 SQL。
+  # - 连接池固定为 1：SQLite 同一时刻只允许一个写者，串行化可彻底避免 SQLITE_BUSY，
+  #   本地单人使用完全够用。
+  # - 想回到「退出即清空」的内存模式，把 url 换成
+  #   jdbc:sqlite:file:getjobs-mem?mode=memory&cache=shared 即可。
+  # ---------------------------------------------------------------------------
   datasource:
-    url: jdbc:sqlite:./db/getjobs.db
+    url: "jdbc:sqlite:./data/db/getjobs.db"
     driver-class-name: org.sqlite.JDBC
     hikari:
-      maximum-pool-size: 5
+      pool-name: GetJobsSqlitePool
+      maximum-pool-size: 1
+      minimum-idle: 1
+      idle-timeout: 0
+      max-lifetime: 0
+      connection-timeout: 30000
       connection-test-query: SELECT 1
+
   sql:
     init:
-      mode: never  # 数据库文件已存在，不需要自动初始化
+      mode: always
+      encoding: UTF-8
+      schema-locations: classpath:db/schema.sql
+
   output:
     ansi:
       enabled: always
@@ -27,6 +49,19 @@ spring:
 # 服务器配置
 server:
   port: 9527  # 后端 API 固定端口（别用 9679：落在 Windows Hyper-V 保留段 9628-9727 里，绑不上）
+  tomcat:
+    # 静态资源与 SSE 都走同一个端口，避免长连接把线程吃满
+    threads:
+      max: 50
+
+# 应用自有开关
+app:
+  ui:
+    # 启动后是否自动调用系统浏览器打开管理页；无桌面环境/自动化验证时设为 false
+    open-browser: true
+  playwright:
+    # 是否在启动时初始化浏览器自动化引擎；设为 false 时首次发起投递任务再懒加载
+    auto-init: true
 
 # 日志配置
 logging:

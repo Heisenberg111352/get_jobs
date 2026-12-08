@@ -12,9 +12,9 @@
 
 [![JDK](https://img.shields.io/badge/☕JDK-21-FF8C00?labelColor=C04000&style=flat)](https://adoptium.net/temurin/releases/?version=21)
 [![Spring Boot](https://img.shields.io/badge/🍃Spring%20Boot-3.5-6DB33F?labelColor=2E7D32&style=flat)](https://spring.io/projects/spring-boot)
-[![Gradle](https://img.shields.io/badge/🐘Gradle-9.7-26A69A?labelColor=00695C&style=flat)](https://gradle.org/)
+[![Maven](https://img.shields.io/badge/🪶Maven-3.9-C71A36?labelColor=8B1538&style=flat)](https://maven.apache.org/)
 [![Playwright](https://img.shields.io/badge/🎭Patchright-1.62-E2574C?labelColor=A93226&style=flat)](https://github.com/Kaliiiiiiiiii-Vinyzu/patchright)
-[![SQLite](https://img.shields.io/badge/🗃️SQLite-3-4FC3F7?labelColor=0277BD&style=flat)](https://www.sqlite.org/)
+[![SQLite](https://img.shields.io/badge/🗃️SQLite-3%20文件库-4FC3F7?labelColor=0277BD&style=flat)](https://www.sqlite.org/)
 [![Next.js](https://img.shields.io/badge/⚡Next.js-16-B39DDB?labelColor=5E35B1&style=flat)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/⚛️React-19-61DAFB?labelColor=1E88E5&style=flat)](https://react.dev/)
 
@@ -83,28 +83,40 @@ git clone https://github.com/loks666/get_jobs.git
 cd get_jobs
 ```
 
-### 2️⃣ 环境配置:Gradle、JDK21
+### 2️⃣ 环境配置:JDK 21、Maven
 
-- 目前程序自动判断系统环境，自动下载对应的chromedriver，并进行浏览器操作，需解决网络问题。
+- **JDK 21**（必须）：`java -version` 需为 21。
+- **Maven 3.9+**：项目已从 Gradle 迁移到 Maven，根目录只有 `pom.xml`。
+- **Node.js 18+（可选）**：只在构建管理页面、装配 patchright driver 时需要。
+- 首次运行会通过 Playwright 拉起本机 Chrome 进行自动化操作，需解决网络问题。
 
-更多环境配置详情请点击：📚 [环境配置](https://github.com/loks666/get_jobs/wiki/环境配置)
+```bash
+# 编译打包
+mvn -DskipTests package
 
-### 3️⃣ 下载数据库文件（新用户必做）
+# 启动（嵌入式 SQLite，无需准备任何 db 文件与数据库服务）
+mvn spring-boot:run
 
-本项目不会自动建表， **没有数据库文件无法启动**。为避免把开发者本机的配置和登录态一起发布，仓库中不包含数据库文件，请从
-release 页面下载空数据库：
+# 构建管理页面（需要前端依赖：cd front && pnpm install）
+mvn -Pfrontend package
+```
 
-1. 到 [最新 release](https://github.com/loks666/get_jobs/releases/latest) 下载 `getjobs.db.template`
-2. **把它重命名为 `getjobs.db`**
-3. 放到项目根目录的 `db/` 文件夹下，最终路径为 `db/getjobs.db`
+### 3️⃣ 数据库：嵌入式 SQLite，开箱即用且持久化
 
-这个空库已经带好了各平台表结构和下拉框的字典数据。首次启动时，如果四个平台配置、AI 内容和 Boss 黑名单均为空，程序会从 `src/main/resources/defaults/page-config.json` 自动加载项目默认配置，包括四个平台的搜索条件、打招呼设置、AI 技能介绍与提示词，以及 Boss 黑名单。
+不需要安装 MySQL / PostgreSQL，也不需要下载或放置任何 `getjobs.db`：
 
-默认配置是项目维护者当前页面设置的快照（包含上海、Java/Python/Golang/大模型等求职方向，以及维护者的技能介绍），新用户投递前请按自己的真实经历修改。Boss 默认开启 AI 打招呼和图片简历，需要自行配置 API 和上传自己的简历图片；项目不会附带 API 密钥、登录 Cookie、简历文件或投递记录。
+- 数据落在 **`data/db/getjobs.db`**（项目根目录，首次启动自动创建目录和文件）；
+- 表结构由 `src/main/resources/db/schema.sql` 在启动时自动建好（全部 `IF NOT EXISTS`，
+  老库升级同样安全）；
+- **投递卡片、AI 配置、Cookie、黑名单、筛选字典全部持久化**，重启、关机都不丢；
+- AI / 推送密钥也可以写进根目录 `.env`（`BASE_URL / API_KEY / MODEL / HOOK_URL`），
+  启动时只在 `config` 表**缺少该键**时导入，不会覆盖你在页面上改过的值；
+- 想清空重来：停服务后删掉 `data/db/getjobs.db` 即可；想备份：直接复制这个文件。
 
-已有任何页面配置的数据库会保持原样；初始化只执行一次，后续启动不会覆盖用户修改或补回用户删除的黑名单。维护默认值时编辑上述 JSON 文件，变更仅影响后续全新安装。
-
-> ⚠️ 老用户升级时不要覆盖自己已有的 `db/getjobs.db`，否则配置和登录态会全部丢失。
+> `.gitignore` 已忽略 `data/db/` 与 `*.db`，投递记录不会误提交（里面含公司/岗位等信息）。
+>
+> 想临时跑一次「退出即清空」，把 `application.yaml` 的 `spring.datasource.url` 换成
+> `jdbc:sqlite:file:getjobs-mem?mode=memory&cache=shared` 即可。
 
 ### 4️⃣ 网页端修改配置，并保存 (一般默认即可,需要修改自己的地区和岗位)
 
@@ -128,7 +140,7 @@ release 页面下载空数据库：
     - AI生成的打招呼语示例  
       <img src="src/main/resources/images/AiSayHi.png" alt="AI生成的打招呼语示例">
 
-- boss直聘 ([Boss.java](src/main/java/boss/Boss.java))【喜大普奔，目前Boss打招呼上限已修改为每日150次】
+- boss直聘 ([Boss.java](src/main/java/com/getjobs/worker/boss/Boss.java))【喜大普奔，目前Boss打招呼上限已修改为每日150次】
 
   > 管理页「Boss直聘 → 投递行为」提供「向已沟通 Boss 再次发送消息」开关，默认关闭。
   > 关闭时跳过按钮为「继续沟通」的岗位；开启时进入聊天，从用户编辑的消息列表中随机选一条发送。每行一条，可在页面自由编辑；空行会忽略，全部清空时跳过。

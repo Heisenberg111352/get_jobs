@@ -14,7 +14,7 @@ CLAUDE.md
 .claude
 nul
 dist.zip
-db/
+/db/
 # Playwright
 .playwright/
 ms-playwright/
@@ -57,9 +57,10 @@ chromedriver
 # 兼容旧版手动放置的图片简历，防止误提交个人文件
 /src/main/resources/resume*
 
-# Database files
-db/
+# Database files（根目录 db/ 已知只在旧版手动放库时出现；schema.sql 在 resources 下，必须入库）
 *.db
+# 运行时 SQLite 数据目录（投递卡片、Cookie、配置，含个人信息，绝不能提交）
+/data/db/
 
 # Frontend build output
 dist/
@@ -73,3 +74,6 @@ browser-data/
 docs/node_modules/
 docs/.vitepress/cache/
 docs/.vitepress/dist/
+
+# 本地 AI 编码助手记忆目录
+.workbuddy/
