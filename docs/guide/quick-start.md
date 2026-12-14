@@ -44,10 +44,18 @@ cd get_jobs
 - 备份 = 复制 `data/db/getjobs.db`；清空 = 停服务后删掉该文件；
 - 密钥可用根目录 `.env`（`BASE_URL / API_KEY / MODEL / HOOK_URL`），只在数据库缺该键时导入。
 
-::: tip 💡 筛选字典可以自己补了
-`boss_option` 现在是持久的，页面里补过一次城市/薪资/经验选项就不会再丢。
-当前只预置了「不限 / 全国 / 上海」，其它城市请在 `boss_option` 表补充对应平台 code，
-否则 `toCodes` 找不到字典时筛选会退化为「不限」。
+::: tip 💡 筛选字典已内置全量
+`db/boss-options.sql` 在每次启动时导入 Boss 官方字典（1278 条）：
+
+| 类型 | 条数 | 来源 |
+| --- | --- | --- |
+| 城市 | 375 | `wapi/zpgeek/search/condition.json` |
+| 经验 / 学历 / 薪资 / 规模 / 融资 | 8 / 8 / 7 / 7 / 9 | 同上 |
+| 行业 | 30 | 同上 |
+| 职位分类 | 834 | `wapi/zpCommon/data/position.json` |
+
+页面下拉框直接可选，不用再手工补表。自己加的项不会被启动脚本覆盖（都是
+`INSERT ... WHERE NOT EXISTS`）。
 :::
 
 ::: warning 想临时跑一次不落盘

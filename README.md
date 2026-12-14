@@ -113,6 +113,9 @@ mvn -Pfrontend package
   启动时只在 `config` 表**缺少该键**时导入，不会覆盖你在页面上改过的值；
 - 想清空重来：停服务后删掉 `data/db/getjobs.db` 即可；想备份：直接复制这个文件。
 
+> 城市/经验/学历/薪资/公司规模/融资阶段/行业/职位分类的筛选项已内置全量字典
+> （`db/boss-options.sql`，共 1278 条，抓自 Boss 官方接口），下拉框直接可用。
+>
 > `.gitignore` 已忽略 `data/db/` 与 `*.db`，投递记录不会误提交（里面含公司/岗位等信息）。
 >
 > 想临时跑一次「退出即清空」，把 `application.yaml` 的 `spring.datasource.url` 换成

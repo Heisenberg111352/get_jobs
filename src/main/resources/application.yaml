@@ -40,7 +40,10 @@ spring:
     init:
       mode: always
       encoding: UTF-8
+      # schema.sql 只负责建表；boss-options.sql 是筛选字典（Boss 官方接口抓的真实数据），
+      # 两者都在启动时重放，语句全部幂等，不会覆盖页面新增/修改的项。
       schema-locations: classpath:db/schema.sql
+      data-locations: classpath:db/boss-options.sql
 
   output:
     ansi:
