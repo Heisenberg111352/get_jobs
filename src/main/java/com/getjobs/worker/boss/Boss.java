@@ -327,6 +327,10 @@ public class Boss {
             Locator cards = page.locator("//ul[contains(@class, 'rec-job-list')]//li[contains(@class, 'job-card-box')]");
             int count = cards.count();
             for (int i = 0; i < count; i++) {
+              // 单个岗位的整段处理单独兜底：任何异常只跳过当前岗位。
+              // 修复前这里没有兜底，一个岗位抛 TimeoutError 会直接落到外层 catch，
+              // 导致这个关键词剩下的岗位全部不再投递（实测表现为"投几个就不投了"）。
+              try {
                 // 检查是否需要停止
                 if (shouldStopCallback != null && Boolean.TRUE.equals(shouldStopCallback.get())) {
                     progressCallback.accept("用户取消投递", i, count);
@@ -414,6 +418,17 @@ public class Boss {
                     }
                 }
 
+                // 详情接口没抓到（或解析失败）时，jobName / bossCompany 等字段全是 null，
+                // 而下面四个黑名单过滤都带 != null 前置判断 —— 一旦为 null 就全部失效，
+                // 等于绕过黑名单裸投。这种岗位必须直接跳过。
+                if (jobName == null || jobName.isEmpty()) {
+                    log.warn("未获取到岗位详情（详情接口未返回或解析失败），跳过该岗位以避免绕过黑名单过滤");
+                    if (progressCallback != null) {
+                        progressCallback.accept("岗位详情获取失败，已跳过", i + 1, count);
+                    }
+                    continue;
+                }
+
                 // 过滤（全部基于 JSON 字段），并输出过滤原因
                 if (jobName != null && blackJobs != null && blackJobs.stream().anyMatch(jobName::contains)) {
                     String term = findMatchedTerm(blackJobs, jobName);
@@ -472,6 +487,19 @@ public class Boss {
                     }
                     waitForSliderVerify(page);
                 }
+              } catch (Exception jobError) {
+                // 单个岗位失败只跳过它自己，继续遍历后面的岗位。
+                log.warn("【{}】岗位处理失败，跳过该岗位继续下一个（第{}/{}）：{}",
+                        keyword, i + 1, count, jobError.getMessage());
+                if (progressCallback != null) {
+                    progressCallback.accept("岗位处理失败，已跳过：" + jobError.getMessage(), i + 1, count);
+                }
+                // 失败往往伴随弹框/遮罩残留，顺手清一次，避免下一个岗位继续点不到输入框。
+                try {
+                    dismissResidualOverlays();
+                } catch (Throwable ignore) {
+                }
+              }
             }
             log.info("【{}】岗位已投递完毕！已投递岗位数量:{}", keyword, postCount);
             } catch (Exception e) {
@@ -1077,8 +1105,11 @@ public class Boss {
                     return false;
                 }
             }
+            // 首次沟通时把配置的打招呼语传下去，用于改写 Boss 打招呼弹框里的预填文案；
+            // 重复沟通走的是 repeatMessage，不需要改写，传 null。
             BossChatNavigator.Chat chat = navigator.open(chatBtn.first(), repeatChat,
-                    Boolean.TRUE.equals(config.getAllowRepeatChat()), shouldStopCallback, 20_000);
+                    Boolean.TRUE.equals(config.getAllowRepeatChat()), shouldStopCallback, 20_000,
+                    repeatChat ? null : config.getSayHi());
             if (chat == null) return false;
             detailPage = chat.page();
             repeatChat = chat.repeat();
@@ -1113,14 +1144,35 @@ public class Boss {
             String message = repeatChat ? repeatMessage : (isValidString(aiMessage) ? aiMessage : config.getSayHi());
 
             // 6. 输入打招呼语
+            // 实测最容易失败的一步：上一个岗位残留的遮罩会让 click 报
+            // "<html> intercepts pointer events"，输入框在视口外时则报
+            // "element is outside of the viewport"，重试 30 秒超时后抛异常。
+            // fill() 会自己滚动到元素并聚焦，不依赖 click，所以直接 fill 并限制超时。
             Locator input = inputLocator.first();
-            input.click();
-            Object tagObj = input.evaluate("el => el.tagName.toLowerCase()");
-            if (tagObj instanceof String && ((String) tagObj).equals("textarea")) {
-                input.fill(message);
-            } else {
-                // 对 contenteditable 节点写入文本并派发 input 事件
-                input.evaluate("(el, msg) => { el.innerText = msg; el.dispatchEvent(new Event('input')); }", message);
+            boolean filled = false;
+            try {
+                input.fill(message, new Locator.FillOptions().setTimeout(10_000));
+                filled = true;
+            } catch (Throwable fillError) {
+                log.warn("fill() 写入打招呼语失败，回退到脚本写入：{}", fillError.getMessage());
+                try {
+                    input.evaluate("(el, msg) => {"
+                            + " if (el.tagName.toLowerCase() === 'textarea') { el.value = msg; }"
+                            + " else { el.innerText = msg; }"
+                            + " el.dispatchEvent(new Event('input', { bubbles: true }));"
+                            + "}", message);
+                    filled = true;
+                } catch (Throwable fallbackError) {
+                    log.warn("脚本写入打招呼语同样失败：{}", fallbackError.getMessage());
+                }
+            }
+            if (!filled) {
+                log.warn("打招呼语写入失败，跳过该岗位：{}", job.getJobName());
+                try {
+                    detailPage.close();
+                } catch (Exception ignore) {
+                }
+                return false;
             }
 
             // 7. 点击发送按钮（div.send-message 或 button.btn-send）
@@ -1148,6 +1200,9 @@ public class Boss {
             } catch (Exception ignore) {
             }
             PlaywrightUtil.sleep(1);
+            // 详情页/聊天页关掉后，列表页上可能残留全屏遮罩，
+            // 不清掉的话下一个岗位点输入框会被拦截（html intercepts pointer events）。
+            dismissResidualOverlays();
 
             // 10. 更新数据库投递状态 & 成功投递加入结果
             if (sendSuccess) {
@@ -1776,6 +1831,42 @@ public class Boss {
      * 正常模式在 [wait_time/2, wait_time] 之间随机，避免固定节奏本身成为特征；
      * 调试模式固定用最大值 wait_time，方便观察。
      */
+    /**
+     * 清理列表页上残留的打招呼弹框与全屏遮罩。
+     * <p>
+     * 实测上一个岗位投递完后，聊天页或打招呼确认框没关干净，会在列表页留下全屏遮罩，
+     * 下一个岗位点聊天输入框时就报 {@code <html> intercepts pointer events} 或
+     * {@code element is outside of the viewport}，重试 30 秒超时后整个关键词被跳过。
+     * <p>
+     * 只移除两类元素，避免误伤正常页面结构：
+     * <ul>
+     *   <li>明确的 Boss 打招呼弹框（{@code .greet-boss-dialog} / {@code .greet-boss-mask}）</li>
+     *   <li>fixed 定位、z-index 很高、且几乎铺满视口的遮罩层</li>
+     * </ul>
+     */
+    private void dismissResidualOverlays() {
+        if (page == null || page.isClosed()) {
+            return;
+        }
+        try {
+            page.evaluate("() => {"
+                    + " document.querySelectorAll('.greet-boss-dialog, .greet-boss-mask').forEach(el => el.remove());"
+                    + " document.querySelectorAll('body *').forEach(el => {"
+                    + "   const style = window.getComputedStyle(el);"
+                    + "   if (style.position !== 'fixed') return;"
+                    + "   const zIndex = parseInt(style.zIndex, 10);"
+                    + "   if (isNaN(zIndex) || zIndex < 1000) return;"
+                    + "   const rect = el.getBoundingClientRect();"
+                    + "   if (rect.width >= window.innerWidth * 0.9 && rect.height >= window.innerHeight * 0.9) {"
+                    + "     el.remove();"
+                    + "   }"
+                    + " });"
+                    + "}");
+        } catch (Throwable e) {
+            log.debug("清理残留弹框失败：{}", e.getMessage());
+        }
+    }
+
     private void pauseBetweenJobs() {
         int waitTime = resolveWaitTimeSeconds();
         int seconds;
