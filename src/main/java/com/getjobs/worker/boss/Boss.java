@@ -79,6 +79,14 @@ public class Boss {
     private static final double LOAD_STATE_TIMEOUT = 10_000;
     /** 图片选择完成后，等待聊天区出现本人图片消息的最长时间 */
     private static final int IMAGE_SEND_CONFIRM_TIMEOUT_SECONDS = 45;
+    /**
+     * 点击岗位卡片后等待详情接口的超时（毫秒）。
+     * <p>
+     * Boss 只在卡片「未展开 → 展开」时才发 detail.json 请求，已展开的卡片点击后不发请求。
+     * 原实现没设超时，用的是 Playwright 默认 30 秒 —— 一旦卡片已展开就白等 30 秒，
+     * 实测大量岗位卡在这里。压到 5 秒，配合 clickCardForDetail 的切换重试足够。
+     */
+    private static final double DETAIL_RESPONSE_TIMEOUT_MS = 5_000;
 
     /**
      * 进度回调接口
@@ -339,32 +347,11 @@ public class Boss {
 
                 // 重新获取卡片，避免元素过期
                 cards = page.locator("//ul[contains(@class, 'rec-job-list')]//li[contains(@class, 'job-card-box')]");
-                // 在点击卡片时同步等待岗位详情接口返回，随后解析并入库
-                Response detailResp = null;
-                try {
-                    if (i == 0 && count > 1) {
-                        // 第一个卡片默认展开不会触发请求：先切到第二个，再切回第一个，并在返回第一个时监听响应
-                        final Locator secondCard = cards.nth(1);
-                        secondCard.click();
-                        PlaywrightUtil.sleep(1);
-                        final Locator firstCard = cards.nth(0);
-                        detailResp = page.waitForResponse(r -> {
-                            try {
-                                return r.url() != null && r.url().contains("/wapi/zpgeek/job/detail.json")
-                                        && "GET".equalsIgnoreCase(r.request().method());
-                            } catch (Throwable ignore) { return false; }
-                        }, firstCard::click);
-                    } else {
-                        final Locator cardToClick = cards.nth(i);
-                        detailResp = page.waitForResponse(r -> {
-                            try {
-                                return r.url() != null && r.url().contains("/wapi/zpgeek/job/detail.json")
-                                        && "GET".equalsIgnoreCase(r.request().method());
-                            } catch (Throwable ignore) { return false; }
-                        }, cardToClick::click);
-                    }
-                } catch (Throwable ignore) {
-                }
+                // 点击卡片并等待岗位详情接口返回，随后解析并入库。
+                // Boss 只在卡片「未展开 → 展开」时才发详情请求，已经展开的卡片点了不发请求，
+                // 原实现会直接等满默认的 30 秒超时（实测大量岗位卡在这里，表现为投递量骤减）。
+                // clickCardForDetail 把超时压到 5 秒，失败后先点另一张卡片切换开再点回来重试一次。
+                Response detailResp = clickCardForDetail(cards, i, count);
                 PlaywrightUtil.sleep(1);
 
                 // 统一从请求返回的 JSON 中获取数据并做过滤
@@ -418,11 +405,31 @@ public class Boss {
                     }
                 }
 
-                // 详情接口没抓到（或解析失败）时，jobName / bossCompany 等字段全是 null，
+                // 详情接口没抓到时，jobName / bossCompany 等字段全是 null，
                 // 而下面四个黑名单过滤都带 != null 前置判断 —— 一旦为 null 就全部失效，
-                // 等于绕过黑名单裸投。这种岗位必须直接跳过。
+                // 等于绕过黑名单裸投。
+                // 这里改用列表页卡片上的 DOM 信息兜底：卡片上本来就有岗位名和公司名，
+                // 足够做黑名单过滤，不至于因为详情接口没返回就整批跳过（实测会明显拉低投递量）。
+                // 降级代价：DOM 上没有 JD 和 HR 活跃度，所以兜底岗位上「HR 活跃含年」过滤不生效，
+                // 职位/公司/招聘者三个黑名单照常工作。
                 if (jobName == null || jobName.isEmpty()) {
-                    log.warn("未获取到岗位详情（详情接口未返回或解析失败），跳过该岗位以避免绕过黑名单过滤");
+                    Locator card = cards.nth(i);
+                    String domJobName = safeText(card, JOB_NAME);
+                    String domCompany = safeText(card, COMPANY_NAME);
+                    if (!domJobName.isEmpty()) {
+                        jobName = domJobName;
+                        if (bossCompany == null || bossCompany.isEmpty()) {
+                            bossCompany = domCompany;
+                        }
+                        // 用 info 级别，便于从日志确认兜底命中量与投递量是否恢复。
+                        log.info("详情接口未返回，改用列表页 DOM 兜底 | 公司：{} | 岗位：{} | 降级：无 JD 与 HR 活跃度，HR 活跃过滤本次不生效",
+                                bossCompany != null ? bossCompany : "", jobName);
+                    }
+                }
+
+                // 详情接口和 DOM 都拿不到岗位名时，无法做任何黑名单过滤，只能跳过（避免裸投）。
+                if (jobName == null || jobName.isEmpty()) {
+                    log.warn("未获取到岗位详情（详情接口与列表页 DOM 均失败），跳过该岗位以避免绕过黑名单过滤");
                     if (progressCallback != null) {
                         progressCallback.accept("岗位详情获取失败，已跳过", i + 1, count);
                     }
@@ -1824,13 +1831,59 @@ public class Boss {
     }
 
     /**
-     * 每处理完一个岗位后的停顿。
+     * 点击第 index 张岗位卡片并等待详情接口返回。
      * <p>
-     * 上一轮实测 7 分钟连刷 297 个岗位详情，直接把 Boss 风控触发了，
-     * 后续关键词全部被弹到安全验证页。这里按 wait_time 降速：
-     * 正常模式在 [wait_time/2, wait_time] 之间随机，避免固定节奏本身成为特征；
-     * 调试模式固定用最大值 wait_time，方便观察。
+     * Boss 只在卡片「未展开 → 展开」时才发 {@code /wapi/zpgeek/job/detail.json} 请求，
+     * 已经展开的卡片（列表页默认展开第一张、滚动加载时预展开、上一轮点过）点击后不会重新发请求。
+     * 原实现直接点下去等满默认 30 秒超时，实测大量岗位卡在这里，表现为投递量骤减。
+     * <p>
+     * 处理方式：超时压到 5 秒；拿不到时先点另一张卡片把目标卡片切换成「未展开」，
+     * 再点回来重试一次。两次都拿不到就返回 null，由调用方走列表页 DOM 兜底。
+     *
+     * @return 详情响应；两次都没拿到时返回 null
      */
+    private Response clickCardForDetail(Locator cards, int index, int count) {
+        Response resp = waitDetailResponse(cards.nth(index));
+        if (resp != null) {
+            return resp;
+        }
+        if (count <= 1) {
+            return null;
+        }
+        // 先点另一张卡片，让目标卡片从「已展开」回到「未展开」，再点回来才会重新发请求。
+        int other = index + 1 < count ? index + 1 : index - 1;
+        try {
+            cards.nth(other).click(new Locator.ClickOptions().setTimeout(DETAIL_RESPONSE_TIMEOUT_MS));
+            PlaywrightUtil.sleep(1);
+        } catch (Throwable switchError) {
+            log.debug("切换到相邻卡片失败，放弃重试：{}", switchError.getMessage());
+            return null;
+        }
+        return waitDetailResponse(cards.nth(index));
+    }
+
+    /**
+     * 点击卡片并等待岗位详情接口响应，超时或点击失败时返回 null（不抛异常）。
+     */
+    private Response waitDetailResponse(Locator card) {
+        try {
+            return page.waitForResponse(
+                    r -> {
+                        try {
+                            return r.url() != null && r.url().contains("/wapi/zpgeek/job/detail.json")
+                                    && "GET".equalsIgnoreCase(r.request().method());
+                        } catch (Throwable ignore) {
+                            return false;
+                        }
+                    },
+                    new Page.WaitForResponseOptions().setTimeout(DETAIL_RESPONSE_TIMEOUT_MS),
+                    card::click);
+        } catch (Throwable e) {
+            log.debug("等待岗位详情接口超时或点击失败：{}", e.getMessage());
+            return null;
+        }
+    }
+
     /**
      * 清理列表页上残留的打招呼弹框与全屏遮罩。
      * <p>
@@ -1867,6 +1920,14 @@ public class Boss {
         }
     }
 
+    /**
+     * 每处理完一个岗位后的停顿。
+     * <p>
+     * 上一轮实测 7 分钟连刷 297 个岗位详情，直接把 Boss 风控触发了，
+     * 后续关键词全部被弹到安全验证页。这里按 wait_time 降速：
+     * 正常模式在 [wait_time/2, wait_time] 之间随机，避免固定节奏本身成为特征；
+     * 调试模式固定用最大值 wait_time，方便观察。
+     */
     private void pauseBetweenJobs() {
         int waitTime = resolveWaitTimeSeconds();
         int seconds;
