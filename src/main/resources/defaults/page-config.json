@@ -53,63 +53,55 @@
   "boss_blacklist": [
     {
       "type": "company",
+      "value": "中软国际"
+    },
+    {
+      "type": "company",
+      "value": "软通动力"
+    },
+    {
+      "type": "company",
+      "value": "东软集团"
+    },
+    {
+      "type": "company",
+      "value": "中电金信"
+    },
+    {
+      "type": "company",
+      "value": "博彦科技"
+    },
+    {
+      "type": "company",
       "value": "法本信息"
     },
     {
       "type": "company",
-      "value": "正佳科技"
+      "value": "中科软"
     },
     {
       "type": "company",
-      "value": "广州市千兔科技"
+      "value": "润和软件"
     },
     {
       "type": "company",
-      "value": "智和瑞成"
+      "value": "神州信息"
     },
     {
       "type": "company",
-      "value": "羁绊科技"
+      "value": "神州数码"
     },
     {
       "type": "company",
-      "value": "阿里巴巴智能信息事业群"
-    },
-    {
-      "type": "company",
-      "value": "海南钦诚"
-    },
-    {
-      "type": "company",
-      "value": "头文科技"
-    },
-    {
-      "type": "company",
-      "value": "法本"
-    },
-    {
-      "type": "company",
-      "value": "三七互娱"
-    },
-    {
-      "type": "job",
-      "value": "视觉"
-    },
-    {
-      "type": "job",
-      "value": "设计"
-    },
-    {
-      "type": "job",
-      "value": "外包"
-    },
-    {
-      "type": "job",
-      "value": "现场"
+      "value": "科锐国际"
     },
     {
       "type": "job",
       "value": "驻场"
+    },
+    {
+      "type": "job",
+      "value": "短期"
     },
     {
       "type": "recruiter",

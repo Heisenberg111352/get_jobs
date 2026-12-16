@@ -56,7 +56,7 @@ class BossRepeatChatTest {
         if ("继续沟通".equals(text)) job.setJobInfo("已有会话不会调用AI重新分析此JD");
         try (var ignored = mockStatic(PlaywrightUtil.class);
              var navigators = mockConstruction(BossChatNavigator.class, (navigator, construction) -> {
-                 when(navigator.open(any(), anyBoolean(), anyBoolean(), any(), anyLong())).thenAnswer(invocation -> {
+                 when(navigator.open(any(), anyBoolean(), anyBoolean(), any(), anyLong(), any())).thenAnswer(invocation -> {
                      button.click();
                      return new BossChatNavigator.Chat(detail, input, "继续沟通".equals(text));
                  });
@@ -64,7 +64,9 @@ class BossRepeatChatTest {
             assertEquals(expected, submission.invoke(boss, "Java", job));
         }
         verify(button, times(expected ? 1 : 0)).click();
-        verify(input, times(expected ? 1 : 0)).fill("继续沟通".equals(text) ? "自定义跟进消息" : config.getSayHi());
+        verify(input, times(expected ? 1 : 0)).fill(
+                eq("继续沟通".equals(text) ? "自定义跟进消息" : config.getSayHi()),
+                any(Locator.FillOptions.class));
         verify(send, times(expected ? 1 : 0)).click();
         verify(detail).close();
     }

@@ -79,6 +79,12 @@ CREATE TABLE IF NOT EXISTS boss_option (
 );
 CREATE INDEX IF NOT EXISTS idx_boss_option_type ON boss_option(type);
 
+-- 一次性数据迁移标记：name 为主键，已执行的迁移不再重复跑（如 boss-blacklist-v2）
+CREATE TABLE IF NOT EXISTS app_migration (
+    name       TEXT PRIMARY KEY,
+    applied_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS boss_industry (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       VARCHAR(100),

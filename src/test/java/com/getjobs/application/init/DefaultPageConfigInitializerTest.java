@@ -44,7 +44,7 @@ class DefaultPageConfigInitializerTest {
         initializer.run();
         assertEquals("上海", jdbc.queryForObject("SELECT city_code FROM boss_config", String.class));
         assertTrue(jdbc.queryForObject("SELECT keywords FROM boss_config", String.class).contains("大模型"));
-        assertEquals(16, jdbc.queryForObject("SELECT COUNT(*) FROM boss_blacklist", Integer.class));
+        assertEquals(14, jdbc.queryForObject("SELECT COUNT(*) FROM boss_blacklist", Integer.class));
         assertEquals(5, jdbc.queryForObject("SELECT prompt FROM ai", String.class).split("%s", -1).length - 1);
         assertEquals("existing-session", jdbc.queryForObject("SELECT value FROM cookie", String.class));
         jdbc.update("UPDATE boss_config SET city_code='用户修改的城市'");
